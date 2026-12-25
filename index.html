@@ -26,4 +26,10 @@ render=function(){
 };
 // Run once so the displayed list and controls start in sync.
 render();
+</script><script>
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./service-worker.js");
+    });
+  }
 </script></body></html>
