@@ -1,0 +1,90 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LIVE ARCHIVE — AKG</title><style>
+:root{color-scheme:dark;--bg:#111;--panel:#1b1b1b;--line:#343434;--muted:#aaa;--accent:#ff7a28;--text:#f5f2ee}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 85% 0%,#392116 0,transparent 32rem),var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Kaku Gothic ProN",Meiryo,sans-serif}.wrap{max-width:900px;margin:auto;padding:26px 16px 60px}.eyebrow{font-size:11px;letter-spacing:.18em;color:var(--accent);font-weight:800}.brand{font-size:clamp(30px,7vw,54px);font-weight:900;letter-spacing:-.06em;margin:7px 0 3px}.sub{color:var(--muted);font-size:13px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:22px 0}.stat,.item{background:var(--panel);border:1px solid var(--line);border-radius:14px}.stat{padding:13px}.stat strong{display:block;font-size:24px}.stat span,.meta,.foot{font-size:11px;color:var(--muted)}.controls{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.search{flex:1 1 220px;min-width:0}input,select{background:#202020;border:1px solid #414141;border-radius:11px;padding:12px;color:var(--text);font-size:14px}.list{display:grid;gap:8px}.main{display:flex;align-items:center;gap:9px;width:100%;padding:14px 12px;background:transparent;border:0;color:inherit;text-align:left;cursor:pointer}.song{font-weight:750;flex:1;min-width:0;overflow-wrap:anywhere}.date{font-size:12px;color:#ffd0ad;white-space:nowrap}.tag{font-size:10px;border-radius:99px;padding:5px 8px;background:#303030;white-space:nowrap}.tag.known{background:#3a281e;color:#ffb17d}.detail{display:none;border-top:1px solid var(--line);padding:12px 14px;color:#ccc;font-size:12px;line-height:1.8}.item.open .detail{display:block}.meta{display:flex;justify-content:space-between;margin:12px 2px}.empty{padding:28px;text-align:center;color:var(--muted)}.foot{margin-top:24px;line-height:1.7}
+</style></head><body><main class="wrap"><header><div class="eyebrow">LIVE PERFORMANCE DATABASE</div><div class="brand">LIVE ARCHIVE</div><div class="sub">ASIAN KUNG-FU GENERATION</div></header><section class="stats"><div class="stat"><strong id="totalStat">—</strong><span>登録曲数</span></div><div class="stat"><strong id="knownStat">—</strong><span>日付記録あり</span></div><div class="stat"><strong id="otherStat">—</strong><span>未確定・未記録</span></div></section><div class="controls"><input id="q" class="search" type="search" aria-label="曲名・収録作品を検索" placeholder="曲名・収録作品を検索"><select id="filter"><option value="all">すべて</option><option value="known">日付あり</option><option value="none">記録なし</option><option value="blank">空欄</option></select><select id="sort"><option value="sheet">スプシの順</option><option value="az">曲名順</option><option value="date">日付順</option></select></div><div class="meta"><span id="count">読み込み中…</span><span>曲名をタップで詳細</span></div><section id="list" class="list"><div class="empty">スプレッドシートからデータを読み込んでいます…</div></section><div class="foot">データ：公開スプレッドシートのAKG欄を読み込んでいます。</div></main><script>
+const CSV_URL = 'https://docs.google.com/spreadsheets/d/143I9RMM7ojUs4qhx4CTYFvulN2uzu-kvKSKtPTdIuhM/export?format=csv';
+let data = [];
+function parseCSV(text) {
+  const rows = [];
+  let row = [], field = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i], next = text[i + 1];
+    if (quoted) {
+      if (c === '"' && next === '"') { field += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else field += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+    else if (c !== '\r') field += c;
+  }
+  if (field.length || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+function loadCSV() {
+  return fetch(CSV_URL + '&_=' + Date.now(), { cache: 'no-store' })
+    .then(response => { if (!response.ok) throw new Error('CSVを取得できませんでした'); return response.text(); })
+    .then(csv => {
+      const rows = parseCSV(csv.replace(/^\uFEFF/, ''));
+      if (rows.length < 3) throw new Error('CSVの行数が足りません');
+      const headers = rows[1].map(v => v.trim());
+      const songCol = headers.indexOf('曲名');
+      const dateCol = headers.indexOf('最終演奏日時');
+      const worksCol = headers.indexOf('収録作品');
+      if (songCol < 0 || dateCol < 0 || worksCol < 0) throw new Error('見出し（曲名・最終演奏日時・収録作品）を確認してください');
+      data = rows.slice(2).filter(r => (r[songCol] || '').trim()).map(r => {
+        const song = (r[songCol] || '').trim();
+        const date = (r[dateCol] || '').trim();
+        const works = (r[worksCol] || '').trim();
+        return { song, date, works, status: !date ? 'blank' : date === '記録なし' ? 'none' : 'known' };
+      });
+      document.getElementById('totalStat').textContent = data.length;
+      document.getElementById('knownStat').textContent = data.filter(x => x.status === 'known').length;
+      document.getElementById('otherStat').textContent = data.filter(x => x.status !== 'known').length;
+      render();
+    })
+    .catch(error => {
+      count.textContent = '読み込みに失敗';
+      list.innerHTML = `<div class="empty">データを読み込めませんでした。通信環境とスプレッドシートの公開設定を確認してください。<br>${esc(error.message)}</div>`;
+    });
+}
+const list = document.getElementById('list');
+const q = document.getElementById('q');
+const f = document.getElementById('filter');
+const s = document.getElementById('sort');
+const count = document.getElementById('count');
+function normalize(value) {
+  return String(value ?? '').normalize('NFKC').toLocaleLowerCase('ja').replace(/\s+/g, ' ').trim();
+}
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function render() {
+  const query = normalize(q.value);
+  let results = data.filter(item => {
+    const statusOK = f.value === 'all' || item.status === f.value;
+    const text = normalize(item.song + ' ' + item.works);
+    return statusOK && (!query || text.includes(query));
+  });
+  if (s.value === 'az') results.sort((a,b) => a.song.localeCompare(b.song,'ja'));
+  if (s.value === 'date') results.sort((a,b) => b.date.localeCompare(a.date));
+  count.textContent = `${results.length} / ${data.length}曲`;
+  list.innerHTML = results.length ? results.map(item => `
+    <article class="item">
+      <button class="main" type="button" aria-expanded="false">
+        <span class="song">${esc(item.song)}</span><span class="date">${esc(item.date || '—')}</span>
+        <span class="tag ${esc(item.status)}">${item.status === 'known' ? '記録あり' : item.status === 'none' ? '記録なし' : '空欄'}</span>
+      </button>
+      <div class="detail"><div><b>最終演奏日時：</b>${esc(item.date || '未入力')}</div><div><b>収録作品：</b>${esc(item.works || '未入力')}</div></div>
+    </article>`).join('') : '<div class="empty">該当する曲がありません</div>';
+  list.querySelectorAll('.main').forEach(button => button.addEventListener('click', () => {
+    const item = button.closest('.item'); const open = item.classList.toggle('open');
+    button.setAttribute('aria-expanded', String(open));
+  }));
+}
+q.addEventListener('input', render);
+q.addEventListener('compositionend', render);
+q.addEventListener('search', render);
+f.addEventListener('change', render);
+s.addEventListener('change', render);
+loadCSV();
+</script></body></html>
